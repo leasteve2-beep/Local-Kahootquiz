@@ -1,0 +1,403 @@
+/*
+ * Kahoot-style multichoice display.
+ *
+ * Rewritten against REAL confirmed markup (via browser inspection on the
+ * target platform) rather than assumed stock Moodle structure. The actual
+ * structure has no <label> element at all around each option:
+ *
+ *   <div class="answer">
+ *     <div class="r0">
+ *       <input type="radio" ... aria-labelledby="q299:1_answer0_label">
+ *       <div class="d-flex w-auto" id="q299:1_answer0_label" data-region="answer-label">
+ *         <span class="answernumber">a. </span>
+ *         <div class="flex-fill ms-1">Au</div>
+ *       </div>
+ *     </div>
+ *     ...
+ *   </div>
+ *
+ * The input is linked to its label-equivalent via aria-labelledby, not by
+ * wrapping — an earlier version of this CSS targeted `label`, which simply
+ * doesn't exist here, so none of the button styling applied even though
+ * the grid/hidden-input rules (which don't depend on `label`) worked fine.
+ *
+ * Not scoped by a body class — see classes/hook_callbacks.php for why
+ * (add_body_class() isn't safe to call from this plugin's activation hook).
+ * Injection is already conditional server-side, so plain .que:is(.multichoice, .truefalse)
+ * selectors are sufficient.
+ *
+ * Still worth re-verifying if you roll this out to instances that might be
+ * on a different Moodle point release or a further-customised theme —
+ * :is([data-region="answer-label"], label) is a good anchor since it's a semantic
+ * attribute (less likely to change than a class name), but exact classes
+ * around it (d-flex, w-auto) could still vary.
+ *
+ * NOTE: this file was hand-refined directly on the sandbox site (2026-09)
+ * to add correct/incorrect review states, the sparkle animation, and
+ * centred question text — this version supersedes the plugin's original
+ * baseline and is now the canonical copy going forward.
+ */
+
+/* Center the question prompt text and inline elements */
+.que:is(.multichoice, .truefalse) .qtext {
+    text-align: center;
+    margin-bottom: 1.5rem; /* Optional: adds comfortable spacing above the Kahoot buttons */
+}
+
+/* Hide the Clear my choice option */
+.qtype_multichoice_clearchoice {
+    display : none;
+}
+
+/* Ensure inner wrapper block elements inside .qtext align to center as well */
+.que:is(.multichoice, .truefalse) .qtext > div {
+    display: block;
+    text-align: center;
+}
+
+/* Container becomes a responsive grid instead of a stacked list. */
+.que:is(.multichoice, .truefalse) .answer {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0;
+    padding : 10px;
+}
+
+/* Each answer row is a grid cell. */
+.que:is(.multichoice, .truefalse) .answer > div[class^="r"] {
+    position: relative;
+    margin: 0;
+    border-radius: 0.5rem;
+    /* overflow: hidden; */
+}
+
+/* Hide the native input visually but keep it in the accessibility tree
+   and keyboard-focusable — do NOT use display:none or visibility:hidden,
+   both of which break screen readers and tab order.
+
+   NOTE: every property here needs !important. The site-wide
+   prof_alice_styles.css has a global `input[type="radio"]` /
+   `input[type="checkbox"]` rule (under "GLOBAL RADIO BUTTON STYLES")
+   that sets display/width/height/margin with !important, to give every
+   radio button on the site a custom circle look. !important always wins
+   over non-!important regardless of selector specificity or stylesheet
+   order — so without matching !important here, that global rule wins
+   outright even though our selector is far more specific. With matching
+   !important on both sides, our three-level selector
+   (.que:is(.multichoice, .truefalse) .answer input[type="radio"]) beats the site-wide
+   one-level selector (input[type="radio"]) on specificity, as expected. */
+.que:is(.multichoice, .truefalse) .answer input[type="radio"],
+.que:is(.multichoice, .truefalse) .answer input[type="checkbox"] {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    -moz-appearance: none !important;
+    background: none !important;
+    box-shadow: none !important;
+}
+
+/* This div — not a <label> — is the actual clickable/visible surface,
+   linked to its input via aria-labelledby rather than wrapping. It
+   becomes the full button. */
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    height: 100%;
+    min-height: 4rem;
+    width : 90% !important;
+    margin: 0;
+    padding: 0.75rem 1rem;
+    border-radius: 0.5rem;
+    color: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-user-select: none;
+    user-select: none;
+    transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label):hover {
+    transform: scale(1.02);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+/* Visible focus ring for keyboard users — required since we hid
+   the native input's own focus outline. Adjacent-sibling selector works
+   here because the input and the answer-label div are siblings within
+   the same .r0/.r1 row (confirmed from the real markup). */
+.que:is(.multichoice, .truefalse) .answer input:focus + :is([data-region="answer-label"], label) {
+    outline: 3px solid #222;
+    outline-offset: 2px;
+}
+
+/* Selected-state affordance. */
+.que:is(.multichoice, .truefalse) .answer input:checked + :is([data-region="answer-label"], label) {
+    box-shadow: inset 0 0 0 4px rgba(0, 0, 0, 0.35);
+}
+
+/* Core already renders "a. ", "b. " etc via .answernumber — no need for
+   a CSS counter, just re-case and style what's already there. */
+.que:is(.multichoice, .truefalse) .answer .answernumber {
+    text-transform: uppercase;
+    font-weight: 800;
+    flex-shrink: 0;
+}
+
+/* The four classic Kahoot colours, repeating if there are more than
+   four options. Extend this list if a question regularly needs more. */
+.que:is(.multichoice, .truefalse) .answer > div:nth-child(4n+1) :is([data-region="answer-label"], label) { background-color: #e21b3c; } /* red */
+.que:is(.multichoice, .truefalse) .answer > div:nth-child(4n+2) :is([data-region="answer-label"], label) { background-color: #1368ce; } /* blue */
+.que:is(.multichoice, .truefalse) .answer > div:nth-child(4n+3) :is([data-region="answer-label"], label) { background-color: #d89e00; } /* yellow */
+.que:is(.multichoice, .truefalse) .answer > div:nth-child(4n+4) :is([data-region="answer-label"], label) { background-color: #26890c; } /* green */
+
+/* True/false: two options, so use the classic Kahoot true/false pair
+   instead of red/blue — True = blue, False = red. Placed directly after
+   the 4-colour rules (equal specificity, later wins) and BEFORE the
+   review-state rules below, so correct/incorrect colours still win. */
+.que.truefalse .answer > div:nth-child(1) :is([data-region="answer-label"], label) { background-color: #1368ce; }
+.que.truefalse .answer > div:nth-child(2) :is([data-region="answer-label"], label) { background-color: #e21b3c; }
+
+/* "Choose N answers" hint, added by JS above multi-answer questions. */
+.que .kahoot-hint {
+    text-align: center;
+    font-weight: 700;
+    margin: 0 0 0.75rem;
+}
+
+/* Auto-check questions hide their Check button, unless the student has
+   ticked more options than needed (JS adds .kahoot-show-check) — so they
+   can never get stuck with no way to submit. */
+.que.kahoot-auto:not(.kahoot-show-check) .im-controls {
+    display: none !important;
+}
+
+/* Answer text and any embedded image, sized to sit comfortably in
+   the button without needing any backend change — multichoice answer
+   text already supports inline images natively. */
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) > div {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+}
+
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) img {
+    max-height: 3rem;
+    max-width: 100%;
+    height: auto;
+    width: auto;
+    border-radius: 0.25rem;
+    object-fit: contain;
+}
+
+/* Read-only review pages: keep the colours/grid but drop hover/pointer
+   affordances once the quiz attempt is closed.
+   NOTE: not yet verified against real review-page markup the way the
+   attempt-page markup above was — .rightanswer's exact placement should
+   be double-checked on a completed attempt before relying on this rule. */
+.que:is(.multichoice, .truefalse).notyetanswered .answer :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).correct .answer :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer :is([data-region="answer-label"], label) {
+    cursor: default;
+}
+
+/* .que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer .rightanswer + :is([data-region="answer-label"], label) {
+    box-shadow: inset 0 0 0 4px #fff, 0 0 0 4px #26890c;
+} */
+
+/* ==========================================================================
+   ANSWER REVIEW & IMMEDIATE FEEDBACK STATES
+   ========================================================================== */
+
+/* 1. Base Reset: Make sure answer containers can hold positioning indicators */
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) {
+    width: 100% !important; /* Fixed: 100% instead of 90% ensures uniform grid fill */
+    box-sizing: border-box;
+}
+
+/* 2. Dim all options once the attempt state is checked/evaluated */
+.que:is(.multichoice, .truefalse).correct .answer :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).partiallycorrect .answer :is([data-region="answer-label"], label) {
+    opacity: 0.4;
+    filter: grayscale(50%);
+    transition: all 0.3s ease;
+    cursor: default;
+}
+
+/* 3. Highlight the CORRECT option (works whether the student selected it or missed it) */
+.que:is(.multichoice, .truefalse) .answer > div.correct :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer > div.correct :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer > div:has(.fa-check) :is([data-region="answer-label"], label) {
+    opacity: 1 !important;
+    filter: none !important;
+    background-color: #26890c !important; /* Kahoot Green */
+    box-shadow: 0 0 0 4px #fff, 0 0 20px rgba(38, 137, 12, 0.8), inset 0 0 0 3px #fff !important;
+    transform: scale(1.03);
+}
+
+/* 4. Highlight the INCORRECT option chosen by the student */
+.que:is(.multichoice, .truefalse).incorrect .answer > div.incorrect :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).incorrect .answer input:checked + :is([data-region="answer-label"], label) {
+    opacity: 0.9 !important;
+    filter: none !important;
+    background-color: #e21b3c !important; /* Kahoot Red */
+    box-shadow: 0 0 0 4px #fff, 0 0 15px rgba(226, 27, 60, 0.7), inset 0 0 0 3px #fff !important;
+}
+
+/* 5. Add visual icon prefix (Checkmark / Cross) */
+.que:is(.multichoice, .truefalse) .answer > div.correct :is([data-region="answer-label"], label)::before,
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label)::before {
+    content: "✓ ";
+    font-size: 1.3rem;
+    font-weight: 900;
+    margin-right: 0.3rem;
+}
+
+.que:is(.multichoice, .truefalse).incorrect .answer > div.incorrect :is([data-region="answer-label"], label)::before {
+    content: "✗ ";
+    font-size: 1.3rem;
+    font-weight: 900;
+    margin-right: 0.3rem;
+}
+
+/* ==========================================================================
+   FIREWORKS / SPARKLER ANIMATION (ENHANCED & EXTENDED)
+   ========================================================================== */
+
+@keyframes kahoot-sparkle-enhanced {
+    0% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(0.2);
+        box-shadow: 
+            /* Ring 1 (Inner core burst) */
+            0 -40px 0 #ffd700, 28px -28px 0 #ff4500, 40px 0 0 #00ffff, 28px 28px 0 #ff00ff,
+            0 40px 0 #00ff00, -28px 28px 0 #ffd700, -40px 0 0 #ff1493, -28px -28px 0 #00bfff,
+            /* Ring 2 (Outer staggered sparks) */
+            0 -70px 0 #ffffff, 49px -49px 0 #ffe600, 70px 0 0 #00ffcc, 49px 49px 0 #ff6600,
+            0 70px 0 #33ff00, -49px 49px 0 #ff00cc, -70px 0 0 #0099ff, -49px -49px 0 #ff3366;
+    }
+    50% {
+        opacity: 1;
+    }
+    100% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(2.2);
+        box-shadow: 
+            /* Ring 1 (Expanded & faded) */
+            0 -110px 0 transparent, 78px -78px 0 transparent, 110px 0 0 transparent, 78px 78px 0 transparent,
+            0 110px 0 transparent, -78px 78px 0 transparent, -110px 0 0 transparent, -78px -78px 0 transparent,
+            /* Ring 2 (Expanded & faded) */
+            0 -180px 0 transparent, 127px -127px 0 transparent, 180px 0 0 transparent, 127px 127px 0 transparent,
+            0 180px 0 transparent, -127px 127px 0 transparent, -180px 0 0 transparent, -127px -127px 0 transparent;
+    }
+}
+
+/* Ensure container can show overflowing sparks */
+.que:is(.multichoice, .truefalse).correct .answer > div.correct :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse) .answer > div.correct :is([data-region="answer-label"], label) {
+    position: relative;
+    overflow: visible !important;
+}
+
+/* Wave 1 Primary Burst */
+.que:is(.multichoice, .truefalse).correct .answer > div.correct :is([data-region="answer-label"], label)::after,
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label)::after,
+.que:is(.multichoice, .truefalse) .answer > div.correct :is([data-region="answer-label"], label)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 10;
+    animation: kahoot-sparkle-enhanced 1.6s ease-out forwards;
+}
+
+/* Wave 2 Secondary Staggered Burst */
+.que:is(.multichoice, .truefalse).correct .answer > div.correct :is([data-region="answer-label"], label)::before,
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label)::before,
+.que:is(.multichoice, .truefalse) .answer > div.correct :is([data-region="answer-label"], label)::before {
+    content: "✓ ";
+    font-size: 1.3rem;
+    font-weight: 900;
+    margin-right: 0.3rem;
+}
+
+/* Attach second particle burst layer onto the container div */
+.que:is(.multichoice, .truefalse).correct .answer > div.correct::after,
+.que:is(.multichoice, .truefalse) .answer > div.correct::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 10;
+    animation: kahoot-sparkle-enhanced 1.6s ease-out 0.25s forwards; /* 0.25s delay for second burst */
+}
+
+/* Hide Moodle's native feedback icons (tick / cross) rendered next to answers */
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) i.icon,
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) .fa-circle-xmark,
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) .fa-circle-check,
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) .text-danger,
+.que:is(.multichoice, .truefalse) .answer :is([data-region="answer-label"], label) .text-success,
+i.icon {
+    display: none !important;
+}
+
+.que:is(.multichoice, .truefalse).correct .answer > div.correct :is([data-region="answer-label"], label),
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label) {
+    position: relative;
+    overflow: visible !important;
+}
+
+.que:is(.multichoice, .truefalse).correct .answer > div.correct :is([data-region="answer-label"], label)::after,
+.que:is(.multichoice, .truefalse).correct .answer input:checked + :is([data-region="answer-label"], label)::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    pointer-events: none;
+    animation: kahoot-sparkle 0.8s ease-out forwards;
+}
+
+
+/* Set by the inline script in hook_callbacks.php on the grid cell itself
+   (not just the answer-label div), so the whole button can highlight
+   together. */
+.que:is(.multichoice, .truefalse) .answer > div.kahoot-selected {
+    transform: scale(1.03);
+}
+
+/* True/false renders a plain <label class="ms-1"> beside the input rather
+   than the data-region div; drop its left margin so it fills the button.
+   (Confirmed markup: .answer > div.r0 > input[type=radio] + label.) */
+.que.truefalse .answer label {
+    margin-left: 0 !important;
+    box-sizing: border-box;
+    justify-content: center;
+    text-align: center;
+    font-size: 1.15rem;
+}
